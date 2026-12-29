@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#09090b" />
+  <title>Entregas Mamásan — Ruta del Día</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet.js CSS (mapa interactivo) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              950: '#09090b',
+              900: '#111115',
+              850: '#18181d',
+              800: '#222229',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      overscroll-behavior-y: contain;
+    }
+    .touch-btn {
+      min-height: 44px;
+      touch-action: manipulation;
+    }
+    .progress-bar-fill {
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card-delivered {
+      opacity: 0.62;
+      border-color: rgba(16, 185, 129, 0.35) !important;
+      background-color: #0d1512 !important;
+    }
+    .card-delivered .delivery-name {
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+      text-decoration-color: #10b981;
+      color: #a1a1aa;
+    }
+    #route-map {
+      background-color: #18181f;
+      z-index: 10;
+    }
+    .leaflet-popup-content-wrapper {
+      background-color: #18181d;
+      color: #f4f4f5;
+      border: 1px solid #3f3f46;
+      border-radius: 0.9rem;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    }
+    .leaflet-popup-tip {
+      background-color: #18181d;
+      border: 1px solid #3f3f46;
+    }
+    .leaflet-control-zoom a {
+      background-color: #18181d !important;
+      color: #e4e4e7 !important;
+      border-color: #3f3f46 !important;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); }
+      70% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .marker-next-pulse {
+      animation: pulse-ring 1.8s infinite;
+    }
+    .card-highlight {
+      border-color: #10b981 !important;
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.45), 0 10px 25px rgba(16, 185, 129, 0.12);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-surface-950 text-zinc-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <div class="mx-auto max-w-xl px-3.5 pb-24 pt-3.5 sm:px-5">
+    <!-- Encabezado fijo -->
+    <header class="sticky top-0 z-30 -mx-3.5 sm:-mx-5 bg-surface-950/95 px-3.5 sm:px-5 pb-3 pt-2 backdrop-blur-md border-b border-zinc-800/80">
+      <div class="flex items-start justify-between gap-3 mb-2.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></span>
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
+              Entregas Mamásan
+            </h1>
+          </div>
+          <p class="text-xs text-zinc-400 truncate">
+            Ruta optimizada por tiempo/cercanía desde Petare
+          </p>
+        </div>
+
+        <div class="shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            id="open-add-btn"
+            class="touch-btn rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 px-2.5 py-1.5 text-xs font-extrabold text-emerald-300 transition-colors"
+          >
+            + Nueva
+          </button>
+          <div class="text-right">
+            <div class="text-sm sm:text-base font-extrabold text-emerald-400 tabular-nums leading-tight" id="progress-text">
+              0 / 0
+            </div>
+            <div class="text-[11px] font-semibold text-zinc-400 tabular-nums" id="progress-percent">
+              0% entregadas
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra de progreso -->
+      <div class="h-2.5 w-full overflow-hidden rounded-full bg-zinc-800 border border-zinc-700/60">
+        <div id="progress-fill" class="progress-bar-fill h-full w-0 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 shadow-[0_0_12px_rgba(16,185,129,0.5)]"></div>
+      </div>
+
+      <!-- Filtros -->
+      <div class="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-surface-900 p-1 border border-zinc-800" role="tablist">
+        <button type="button" data-filter="all" class="filter-tab touch-btn rounded-lg py-2 px-2 text-xs font-bold transition-all bg-zinc-100 text-zinc-950 shadow-sm">
+          Todas (<span id="count-all">0</span>)
+        </button>
+        <button type="button" data-filter="pending" class="filter-tab touch-btn rounded-lg py-2 px-2 text-xs font-bold transition-all text-zinc-400 hover:text-zinc-200">
+          Pendientes (<span id="count-pending">0</span>)
+        </button>
+        <button type="button" data-filter="delivered" class="filter-tab touch-btn rounded-lg py-2 px-2 text-xs font-bold transition-all text-zinc-400 hover:text-zinc-200">
+          Entregadas (<span id="count-delivered">0</span>)
+        </button>
+      </div>
+    </header>
+
+    <!-- Acciones de ruta -->
+    <section class="mt-3.5 grid grid-cols-2 gap-2.5" aria-label="Navegación GPS optimizada">
+      <button
+        type="button"
+        id="optimize-route-btn"
+        class="touch-btn flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-500 active:bg-amber-700 border border-amber-400/30 px-3 py-3 text-xs font-bold text-white shadow-lg shadow-amber-950/40 transition-colors"
+      >
+        <span class="truncate">Optimizar ruta</span>
+      </button>
+
+      <a
+        id="open-gmaps-route-btn"
+        href="https://www.google.com/maps"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="touch-btn flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 border border-blue-400/30 px-3 py-3 text-xs font-bold text-white shadow-lg shadow-blue-950/40 transition-colors"
+      >
+        <span class="truncate">Abrir en Maps</span>
+      </a>
+    </section>
+
+    <!-- Mapa interactivo -->
+    <section class="mt-3.5 rounded-2xl border border-zinc-800 bg-surface-900 overflow-hidden shadow-lg" aria-label="Mapa interactivo de la ruta">
+      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-zinc-800">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+          <span id="map-layer-label" class="text-xs font-bold text-zinc-200 truncate">Google · Calles</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="toggle-layer-btn" class="touch-btn rounded-lg border border-zinc-700 bg-surface-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-zinc-700">
+            Satélite
+          </button>
+          <button type="button" id="fit-map-btn" class="touch-btn rounded-lg border border-zinc-700 bg-surface-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-zinc-700">
+            Ver todo
+          </button>
+          <button type="button" id="toggle-map-btn" aria-expanded="true" class="touch-btn rounded-lg border border-zinc-700 bg-surface-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-zinc-700">
+            Ocultar
+          </button>
+        </div>
+      </div>
+
+      <div id="map-collapse-body">
+        <div id="route-map" class="h-64 sm:h-72 w-full"></div>
+        <div id="route-stats-bar" class="border-t border-zinc-800 bg-surface-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-300 flex items-center justify-between gap-2">
+          <span id="route-summary-text">Distancia total: 0 km · Tiempo est.: 0 min</span>
+          <span id="route-source-badge" class="text-emerald-400">Listo</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 border-t border-zinc-800 bg-surface-850 px-3 py-2.5">
+          <div class="min-w-0 flex-1">
+            <p class="text-[10px] font-bold uppercase tracking-wide text-emerald-400">Siguiente parada</p>
+            <p id="next-stop-label" class="truncate text-xs font-bold text-white">Sin entregas cargadas</p>
+          </div>
+          <button type="button" id="focus-next-btn" class="touch-btn shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-white">
+            + Nueva
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lista de entregas -->
+    <main id="deliveries-list" class="mt-4 space-y-3" aria-live="polite"></main>
+
+    <!-- Estado vacío -->
+    <div id="empty-state" class="hidden mt-8 rounded-2xl border border-zinc-800 bg-surface-900 p-8 text-center">
+      <p id="empty-title" class="text-base font-extrabold text-white">Sin entregas</p>
+      <p id="empty-desc" class="mt-1 text-sm text-zinc-400">Toca "+ Nueva" arriba para agregar tu primera entrega.</p>
+    </div>
+
+    <!-- Pie de página -->
+    <footer class="mt-8 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-zinc-800/80 bg-surface-900/70 px-4 py-3 text-xs text-zinc-400">
+      <span>Guardado local en el navegador</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="download-html-btn" class="touch-btn rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-bold text-emerald-300 hover:bg-emerald-500/20">
+          Descargar HTML
+        </button>
+        <button type="button" id="export-routes-txt-btn" class="touch-btn rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-bold text-amber-300 hover:bg-amber-500/20">
+          Respaldo rutas
+        </button>
+        <button type="button" id="export-btn" class="touch-btn rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-2 font-bold text-blue-300 hover:bg-blue-500/20">
+          JSON
+        </button>
+        <button type="button" id="open-reset-btn" class="touch-btn rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 font-bold text-red-300 hover:bg-red-500/20">
+          Reiniciar
+        </button>
+        <button type="button" id="open-new-batch-btn" class="touch-btn rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-3.5 py-2 font-bold text-fuchsia-300 hover:bg-fuchsia-500/20">
+          Nuevo lote
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal agregar entrega -->
+  <div id="add-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm rounded-2xl border border-zinc-700 bg-surface-900 p-5 shadow-2xl">
+      <h2 class="text-base font-extrabold text-white">Agregar nueva entrega</h2>
+      <p class="mt-1 text-xs text-zinc-400">Nombre, teléfono y enlace o coordenadas (ej. 10.48, -66.81).</p>
+      <form id="add-delivery-form" class="mt-4 space-y-3">
+        <div>
+          <label for="new-name" class="block text-xs font-bold text-zinc-300 mb-1">Nombre y Apellido *</label>
+          <input id="new-name" type="text" required placeholder="Ej: Carlos Pérez" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="new-phone" class="block text-xs font-bold text-zinc-300 mb-1">Teléfono (WhatsApp) *</label>
+          <input id="new-phone" type="tel" required placeholder="Ej: +58 412-1234567" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="new-zone" class="block text-xs font-bold text-zinc-300 mb-1">Zona / Sector</label>
+          <input id="new-zone" type="text" placeholder="Ej: La California, El Marqués..." class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="new-ref" class="block text-xs font-bold text-zinc-300 mb-1">Punto de referencia</label>
+          <input id="new-ref" type="text" placeholder="Ej: Centro Comercial El Marqués" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="new-maps" class="block text-xs font-bold text-zinc-300 mb-1">Link o Coordenadas de Google Maps</label>
+          <input id="new-maps" type="text" placeholder="10.485, -66.815 o link con @lat,lon" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" id="cancel-add-btn" class="touch-btn rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-sm font-bold text-zinc-200 hover:bg-zinc-700">
+            Cancelar
+          </button>
+          <button type="submit" class="touch-btn rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-extrabold text-white hover:bg-emerald-500">
+            Guardar parada
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal editar GPS -->
+  <div id="gps-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm rounded-2xl border border-zinc-700 bg-surface-900 p-5 shadow-2xl">
+      <h2 class="text-base font-extrabold text-white">Editar GPS de parada</h2>
+      <p id="gps-modal-subtitle" class="mt-1 text-xs text-zinc-400">Pega coordenadas (10.48, -66.81) o enlace de Google Maps.</p>
+      <form id="gps-form" class="mt-4 space-y-3">
+        <input id="gps-delivery-id" type="hidden" />
+        <div>
+          <label for="gps-input" class="block text-xs font-bold text-zinc-300 mb-1">Coordenadas o Link</label>
+          <input id="gps-input" type="text" required placeholder="Ej: 10.4845, -66.8162" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" id="cancel-gps-btn" class="touch-btn rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-sm font-bold text-zinc-200">
+            Cancelar
+          </button>
+          <button type="submit" class="touch-btn rounded-xl bg-blue-600 hover:bg-blue-500 px-3 py-2.5 text-sm font-extrabold text-white">
+            Guardar GPS
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal editar cliente completo -->
+  <div id="edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm rounded-2xl border border-zinc-700 bg-surface-900 p-5 shadow-2xl">
+      <h2 class="text-base font-extrabold text-white">Editar cliente</h2>
+      <p class="mt-1 text-xs text-zinc-400">Actualiza datos o vínculo de Google Maps. Se recalculará la ruta y el ETA.</p>
+      <form id="edit-delivery-form" class="mt-4 space-y-3">
+        <input id="edit-delivery-id" type="hidden" />
+        <div>
+          <label for="edit-name" class="block text-xs font-bold text-zinc-300 mb-1">Nombre y Apellido *</label>
+          <input id="edit-name" type="text" required class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="edit-phone" class="block text-xs font-bold text-zinc-300 mb-1">Teléfono (WhatsApp) *</label>
+          <input id="edit-phone" type="tel" required class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="edit-zone" class="block text-xs font-bold text-zinc-300 mb-1">Zona / Sector</label>
+          <input id="edit-zone" type="text" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="edit-ref" class="block text-xs font-bold text-zinc-300 mb-1">Punto de referencia</label>
+          <input id="edit-ref" type="text" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
+          <label for="edit-maps" class="block text-xs font-bold text-zinc-300 mb-1">Vínculo o Coordenadas de Google Maps</label>
+          <input id="edit-maps" type="text" placeholder="https://www.google.com/maps?q=10.48,-66.81" class="w-full rounded-xl border border-zinc-700 bg-surface-850 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 pt-1">
+          <button type="button" id="cancel-edit-btn" class="touch-btn rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-sm font-bold text-zinc-200">
+            Cancelar
+          </button>
+          <button type="submit" class="touch-btn rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2.5 text-sm font-extrabold text-white">
+            Guardar cambios
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal reiniciar -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm rounded-2xl border border-zinc-700 bg-surface-900 p-5 shadow-2xl">
+      <h2 class="text-base font-extrabold text-white">¿Reiniciar estados de entrega?</h2>
+      <p class="mt-2 text-sm text-zinc-400">Se desmarcarán las entregas completadas del día.</p>
+      <div class="mt-5 grid grid-cols-2 gap-2.5">
+        <button type="button" id="cancel-reset-btn" class="touch-btn rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-sm font-bold text-zinc-200">
+          Cancelar
+        </button>
+        <button type="button" id="confirm-reset-btn" class="touch-btn rounded-xl bg-red-600 px-3 py-2.5 text-sm font-extrabold text-white">
+          Sí, reiniciar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal nuevo lote -->
+  <div id="new-batch-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm rounded-2xl border border-zinc-700 bg-surface-900 p-5 shadow-2xl">
+      <h2 class="text-base font-extrabold text-white">¿Crear nuevo lote de entregas?</h2>
+      <p class="mt-2 text-sm text-zinc-400">
+        Se borrarán todas las entregas actuales y sus estados para dejar la lista en <strong class="text-zinc-200">0 / 0</strong>.
+      </p>
+      <div class="mt-5 grid grid-cols-2 gap-2.5">
+        <button type="button" id="cancel-new-batch-btn" class="touch-btn rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-sm font-bold text-zinc-200">
+          Cancelar
+        </button>
+        <button type="button" id="confirm-new-batch-btn" class="touch-btn rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 px-3 py-2.5 text-sm font-extrabold text-white">
+          Crear lote
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4 opacity-0 transition-opacity duration-200">
+    <div id="toast-inner" class="rounded-full border border-zinc-700 bg-zinc-900/95 px-4 py-2.5 text-xs font-bold text-white shadow-xl backdrop-blur-md">
+      Guardado
+    </div>
+  </div>
+
+  <!-- Leaflet.js -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    const STORAGE_KEY = 'entregas_mamasan_ruta_v4';
+    const ARRIVED_STORAGE_KEY = 'entregas_mamasan_llegue_v1';
+    const CUSTOM_DELIVERIES_KEY = 'entregas_mamasan_custom_v2';
+    const ORIGIN = { name: 'Salida · Petare', lat: 10.4775751, lon: -66.8061398 };
+    const SPEED_KMH = 28;
+    const STOP_MINUTES = 6;
+
+    const DELIVERIES = [];
+    let completedIds = new Set();
+    let arrivedIds = new Set();
+    let currentFilter = 'all';
+    let toastTimeout = null;
+    let map = null;
+    let googleStreetsLayer = null;
+    let googleHybridLayer = null;
+    let fallbackStreetsLayer = null;
+    let fallbackSatLayer = null;
+    let activeBaseLayer = null;
+    let usingFallbackTiles = false;
+    let isSatellite = false;
+    let markersById = {};
+    let routePolyline = null;
+    let roadRouteLayer = null;
+    let routeBounds = null;
+    let mapVisible = true;
+    let activeLegSummary = '';
+    let routeRequestSeq = 0;
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLon = ((lon2 - lon1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function computeMetrics() {
+      let prevLat = ORIGIN.lat;
+      let prevLon = ORIGIN.lon;
+      let cumMin = 0;
+      const now = new Date();
+      return DELIVERIES.map((item, idx) => {
+        let legKm = 0;
+        let legMin = 0;
+        if (item.lat !== null && item.lon !== null) {
+          legKm = haversineKm(prevLat, prevLon, item.lat, item.lon);
+          legMin = (legKm / SPEED_KMH) * 60;
+          prevLat = item.lat;
+          prevLon = item.lon;
+        }
+        cumMin += legMin;
+        const etaDate = new Date(now.getTime() + cumMin * 60000);
+        const eta = etaDate.toTimeString().slice(0, 5);
+        cumMin += STOP_MINUTES;
+        return {
+          id: item.id,
+          order: idx + 1,
+          legKm: Number(legKm.toFixed(1)),
+          legMin: Math.max(1, Math.round(legMin)),
+          eta,
+        };
+      });
+    }
+
+    function saveDeliveries() {
+      try {
+        localStorage.setItem(CUSTOM_DELIVERIES_KEY, JSON.stringify(DELIVERIES));
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function optimizeRouteOrder() {
+      const withCoords = DELIVERIES.filter((d) => d.lat !== null && d.lon !== null);
+      const withoutCoords = DELIVERIES.filter((d) => d.lat === null || d.lon === null);
+      const ordered = [];
+      let curLat = ORIGIN.lat;
+      let curLon = ORIGIN.lon;
+      const remaining = [...withCoords];
+
+      while (remaining.length > 0) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const dist = haversineKm(curLat, curLon, remaining[i].lat, remaining[i].lon);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        }
+        const nextStop = remaining.splice(bestIdx, 1)[0];
+        ordered.push(nextStop);
+        curLat = nextStop.lat;
+        curLon = nextStop.lon;
+      }
+
+      DELIVERIES.length = 0;
+      [...ordered, ...withoutCoords].forEach((item) => DELIVERIES.push(item));
+      saveDeliveries();
+      updateGoogleMapsRouteLink();
+      redrawRouteOnMap();
+    }
+
+    function buildRouteBatches() {
+      const coordsStops = DELIVERIES.filter((d) => d.lat !== null && d.lon !== null);
+      if (coordsStops.length === 0) return [];
+      const batches = [];
+      let originStr = `${ORIGIN.lat},${ORIGIN.lon}`;
+      for (let i = 0; i < coordsStops.length; i += 9) {
+        const chunk = coordsStops.slice(i, i + 9);
+        const url = `https://www.google.com/maps/dir/${originStr}/${chunk.map((c) => `${c.lat},${c.lon}`).join('/')}`;
+        batches.push({ tramo: batches.length + 1, count: chunk.length, url });
+        originStr = `${chunk[chunk.length - 1].lat},${chunk[chunk.length - 1].lon}`;
+      }
+      return batches;
+    }
+
+    function buildAllPendingBatches(pendingList) {
+      const batches = [];
+      let originStr = `${ORIGIN.lat},${ORIGIN.lon}`;
+      for (let i = 0; i < pendingList.length; i += 9) {
+        const chunk = pendingList.slice(i, i + 9);
+        const url = `https://www.google.com/maps/dir/${originStr}/${chunk.map((c) => `${c.lat},${c.lon}`).join('/')}`;
+        batches.push({ tramo: batches.length + 1, count: chunk.length, url });
+        originStr = `${chunk[chunk.length - 1].lat},${chunk[chunk.length - 1].lon}`;
+      }
+      return batches;
+    }
+
+    function updateGoogleMapsRouteLink() {
+      const btn = document.getElementById('open-gmaps-route-btn');
+      if (!btn) return;
+      const pending = DELIVERIES.filter((d) => !completedIds.has(d.id) && d.lat !== null && d.lon !== null);
+      if (pending.length === 0) {
+        btn.href = 'https://www.google.com/maps';
+        btn.textContent = 'Abrir en Maps';
+        return;
+      }
+      const firstPendingBatch = buildAllPendingBatches(pending);
+      btn.href = firstPendingBatch[0].url;
+      btn.textContent =
+        firstPendingBatch.length > 1
+          ? `Maps (Tramo 1/${firstPendingBatch.length})`
+          : `Abrir en Maps (${pending.length})`;
+    }
+
+    function extractCoordsFromInput(url) {
+      if (!url) return { lat: null, lon: null };
+      let decoded = url.trim();
+      try {
+        decoded = decodeURIComponent(decoded);
+      } catch (_) {
+        decoded = decoded;
+      }
+      const normalized = decoded.replace(/;/g, ',');
+      const patterns = [
+        /[?&](?:q|query|ll|center|destination|daddr|saddr)=(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)/i,
+        /@(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)/,
+        /!3d(-?\d+(?:[.,]\d+)?)!4d(-?\d+(?:[.,]\d+)?)/,
+        /\/dir\/[^?#]*?(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)(?:\/|$|\?)/i,
+        /(-?\d{1,2}[.,]\d{2,})\s*[,; ]\s*(-?\d{1,3}[.,]\d{2,})/,
+      ];
+      for (const re of patterns) {
+        const m = normalized.match(re);
+        if (m) {
+          const lat = parseFloat(m[1].replace(',', '.'));
+          const lon = parseFloat(m[2].replace(',', '.'));
+          if (!Number.isNaN(lat) && !Number.isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+            return { lat, lon };
+          }
+        }
+      }
+      return { lat: null, lon: null };
+    }
+
+    function isShortMapsLink(url) {
+      return /(?:maps\.app\.goo\.gl|goo\.gl\/maps|share\.google)/i.test(url || '');
+    }
+
+    function extractCoordsFromInput(url) {
+      if (!url) return { lat: null, lon: null };
+      let decoded = String(url).replace(/\s+/g, ' ').trim();
+      try {
+        decoded = decodeURIComponent(decoded);
+      } catch (_) {
+        decoded = decoded;
+      }
+      const normalized = decoded.replace(/;/g, ',');
+      const patterns = [
+        /[?&](?:q|query|ll|center|destination|daddr|saddr)=(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)/i,
+        /@(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)/,
+        /!3d(-?\d+(?:[.,]\d+)?)!4d(-?\d+(?:[.,]\d+)?)/,
+        /\/place\/[^/@?#]*?(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)/i,
+        /\/dir\/[^?#]*?(-?\d+(?:[.,]\d+)?)[,\s]+(-?\d+(?:[.,]\d+)?)(?:\/|$|\?)/i,
+        /(-?\d{1,2}[.,]\d{2,})\s*[,; ]\s*(-?\d{1,3}[.,]\d{2,})/,
+      ];
+      for (const re of patterns) {
+        const m = normalized.match(re);
+        if (m) {
+          const lat = parseFloat(m[1].replace(',', '.'));
+          const lon = parseFloat(m[2].replace(',', '.'));
+          if (!Number.isNaN(lat) && !Number.isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+            return { lat, lon };
+          }
+        }
+      }
+      return { lat: null, lon: null };
+    }
+
+    function loadCustomDeliveries() {
+      try {
+        const raw = localStorage.getItem(CUSTOM_DELIVERIES_KEY);
+        if (!raw) return;
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          list.forEach((item) => {
+            if (!DELIVERIES.some((d) => d.id === item.id)) DELIVERIES.push(item);
+          });
+        }
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) completedIds = new Set(parsed.map(Number));
+        }
+        const rawArrived = localStorage.getItem(ARRIVED_STORAGE_KEY);
+        if (rawArrived) {
+          const parsedArrived = JSON.parse(rawArrived);
+          if (Array.isArray(parsedArrived)) arrivedIds = new Set(parsedArrived.map(Number));
+        }
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([...completedIds]));
+        localStorage.setItem(ARRIVED_STORAGE_KEY, JSON.stringify([...arrivedIds]));
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([...completedIds]));
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    function buildWaUrl(phone, text) {
+      const digits = (phone || '').replace(/\D/g, '');
+      return `https://wa.me/${digits}?text=${encodeURIComponent(text || '')}`;
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-inner').textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2200);
+    }
+
+    function getNextPending() {
+      return DELIVERIES.find((d) => !completedIds.has(d.id)) || null;
+    }
+
+    function createMarkerIcon(item, isDone, isNext, orderNum) {
+      const bg = isDone ? '#10b981' : isNext ? '#059669' : '#2563eb';
+      const border = isNext ? '#34d399' : '#f4f4f5';
+      const text = isDone ? '#052e16' : '#ffffff';
+      const label = isDone ? '✓' : orderNum;
+      const size = isNext ? 34 : 28;
+      return L.divIcon({
+        className: 'custom-stop-marker',
+        html: `<div class="${isNext ? 'marker-next-pulse' : ''}" style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};color:${text};border:2.5px solid ${border};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:${isNext ? 14 : 12}px;box-shadow:0 4px 12px rgba(0,0,0,0.45);">${label}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+    }
+
+    function updateLayerLabel() {
+      const prefix = usingFallbackTiles ? 'Respaldo' : 'Google';
+      const mode = isSatellite ? 'Satélite' : 'Calles';
+      document.getElementById('map-layer-label').textContent = `${prefix} · ${mode}`;
+    }
+
+    function applyBaseLayer() {
+      if (!map) return;
+      const targetLayer = usingFallbackTiles
+        ? (isSatellite ? fallbackSatLayer : fallbackStreetsLayer)
+        : (isSatellite ? googleHybridLayer : googleStreetsLayer);
+      if (!targetLayer) return;
+      if (activeBaseLayer && map.hasLayer(activeBaseLayer)) {
+        map.removeLayer(activeBaseLayer);
+      }
+      targetLayer.addTo(map);
+      activeBaseLayer = targetLayer;
+      updateLayerLabel();
+    }
+
+    function redrawRouteOnMap() {
+      if (!map) return;
+      if (routePolyline) {
+        map.removeLayer(routePolyline);
+        routePolyline = null;
+      }
+      if (roadRouteLayer) {
+        map.removeLayer(roadRouteLayer);
+        roadRouteLayer = null;
+      }
+      Object.values(markersById).forEach((m) => map.removeLayer(m));
+      markersById = {};
+
+      const allCoords = [[ORIGIN.lat, ORIGIN.lon]];
+      const lineCoords = [[ORIGIN.lat, ORIGIN.lon]];
+
+      DELIVERIES.forEach((item, idx) => {
+        if (item.lat === null || item.lon === null) return;
+        const lat = Number(item.lat);
+        const lon = Number(item.lon);
+        if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+        lineCoords.push([lat, lon]);
+        allCoords.push([lat, lon]);
+        const marker = L.marker([lat, lon], {
+          icon: createMarkerIcon(item, completedIds.has(item.id), false, idx + 1),
+        }).addTo(map);
+        marker.bindPopup(`<strong>#${idx + 1} · ${item.name}</strong><br/>${item.zone}`);
+        marker.on('click', () => {
+          const card = document.getElementById(`stop-card-${item.id}`);
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        markersById[item.id] = marker;
+      });
+
+      if (lineCoords.length > 1) {
+        routePolyline = L.polyline(lineCoords, {
+          color: '#34d399',
+          weight: 4,
+          opacity: 0.7,
+          dashArray: '6,8',
+        }).addTo(map);
+        drawRoadRoute(lineCoords, false);
+      } else {
+        document.getElementById('route-summary-text').textContent = 'Distancia total: 0 km · Tiempo est.: 0 min';
+        document.getElementById('route-source-badge').textContent = 'Sin GPS';
+      }
+
+      setTimeout(() => {
+        if (!map) return;
+        map.invalidateSize();
+        routeBounds = L.latLngBounds(allCoords);
+        if (allCoords.length > 1) {
+          map.fitBounds(routeBounds, { padding: [32, 32], maxZoom: 16 });
+        } else {
+          map.setView([ORIGIN.lat, ORIGIN.lon], 13);
+        }
+      }, 80);
+      updateMapMarkers();
+    }
+
+    async function drawRoadRoute(coordsLatLon, fitToLeg = false) {
+      if (!map || !Array.isArray(coordsLatLon) || coordsLatLon.length < 2) return;
+      const reqId = ++routeRequestSeq;
+
+      if (roadRouteLayer) {
+        map.removeLayer(roadRouteLayer);
+        roadRouteLayer = null;
+      }
+      roadRouteLayer = L.polyline(coordsLatLon, {
+        color: '#10b981',
+        weight: 5,
+        opacity: 0.9,
+      }).addTo(map);
+      if (fitToLeg) {
+        map.fitBounds(L.latLngBounds(coordsLatLon), { padding: [28, 28], maxZoom: 16 });
+      }
+
+      try {
+        const pathParam = coordsLatLon.map(([lat, lon]) => `${lon},${lat}`).join(';');
+        const url = `https://router.project-osrm.org/route/v1/driving/${pathParam}?overview=full&geometries=geojson`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('OSRM no disponible');
+        const data = await resp.json();
+        if (reqId !== routeRequestSeq) return;
+        const route = data && data.routes && data.routes[0];
+        if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates)) {
+          throw new Error('Sin geometría de calle');
+        }
+
+        const latLngs = route.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+        if (roadRouteLayer) {
+          map.removeLayer(roadRouteLayer);
+          roadRouteLayer = null;
+        }
+        roadRouteLayer = L.polyline(latLngs, {
+          color: '#10b981',
+          weight: 6,
+          opacity: 0.95,
+        }).addTo(map);
+
+        const km = (route.distance / 1000).toFixed(1);
+        const mins = Math.max(1, Math.round(route.duration / 60));
+        activeLegSummary = `${km} km · ~${mins} min por calle`;
+        document.getElementById('route-summary-text').textContent = `Ruta real: ${km} km · ~${mins} min`;
+        document.getElementById('route-source-badge').textContent = 'Calles OSRM';
+
+        if (fitToLeg) {
+          map.fitBounds(roadRouteLayer.getBounds(), { padding: [28, 28], maxZoom: 16 });
+        }
+      } catch (_) {
+        const metrics = computeMetrics();
+        const totalKm = metrics.reduce((acc, m) => acc + m.legKm, 0).toFixed(1);
+        const totalMin = metrics.reduce((acc, m) => acc + m.legMin + STOP_MINUTES, 0);
+        document.getElementById('route-summary-text').textContent = `Estimado: ${totalKm} km · ~${Math.round(totalMin)} min`;
+        document.getElementById('route-source-badge').textContent = 'Haversine';
+      }
+    }
+
+    function initMap() {
+      if (typeof L === 'undefined') return;
+      map = L.map('route-map', { zoomControl: true, attributionControl: false });
+
+      googleStreetsLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: ['0', '1', '2', '3'],
+      });
+      googleHybridLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: ['0', '1', '2', '3'],
+      });
+      fallbackStreetsLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        subdomains: ['a', 'b', 'c'],
+      });
+      fallbackSatLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19 }
+      );
+
+      let tileErrorCount = 0;
+      const onGoogleTileError = () => {
+        tileErrorCount += 1;
+        if (!usingFallbackTiles && tileErrorCount >= 3) {
+          usingFallbackTiles = true;
+          applyBaseLayer();
+          showToast('Google bloqueó el mapa: usando respaldo de calles');
+        }
+      };
+      googleStreetsLayer.on('tileerror', onGoogleTileError);
+      googleHybridLayer.on('tileerror', onGoogleTileError);
+
+      applyBaseLayer();
+
+      const originIcon = L.divIcon({
+        className: 'origin-marker',
+        html: `<div style="width:26px;height:26px;border-radius:9999px;background:#e4e4e7;color:#09090b;border:2.5px solid #10b981;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;">P</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
+      L.marker([ORIGIN.lat, ORIGIN.lon], { icon: originIcon }).addTo(map).bindPopup('<strong>Salida · Petare</strong>');
+
+      redrawRouteOnMap();
+      setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    function updateMapMarkers() {
+      const next = getNextPending();
+      const label = document.getElementById('next-stop-label');
+      const btn = document.getElementById('focus-next-btn');
+
+      if (DELIVERIES.length === 0) {
+        label.textContent = 'Sin entregas cargadas';
+        btn.textContent = '+ Nueva';
+      } else if (next) {
+        const idx = DELIVERIES.indexOf(next) + 1;
+        label.textContent = `#${idx} · ${next.name} (${next.zone})`;
+        btn.textContent = `Ir a #${idx}`;
+      } else {
+        label.textContent = '¡Todas entregadas!';
+        btn.textContent = 'Listo ✓';
+      }
+
+      if (!map) return;
+      DELIVERIES.forEach((item, idx) => {
+        const marker = markersById[item.id];
+        if (!marker) return;
+        const isDone = completedIds.has(item.id);
+        const isNext = next && next.id === item.id;
+        marker.setIcon(createMarkerIcon(item, isDone, isNext, idx + 1));
+      });
+    }
+
+    function toggleDelivered(id) {
+      if (completedIds.has(id)) {
+        completedIds.delete(id);
+      } else {
+        completedIds.add(id);
+        arrivedIds.add(id);
+      }
+      saveState();
+      updateUI();
+      showToast(completedIds.has(id) ? 'Paquete entregado ✓' : 'Marcado como pendiente');
+    }
+
+    function toggleArrived(id) {
+      if (arrivedIds.has(id)) {
+        arrivedIds.delete(id);
+        showToast('Estado "Llegué" quitado');
+      } else {
+        arrivedIds.add(id);
+        showToast('Marcado como Llegué ✓');
+      }
+      saveState();
+      updateUI();
+    }
+
+    function openGpsModal(id) {
+      const item = DELIVERIES.find((d) => d.id === id);
+      if (!item) return;
+      document.getElementById('gps-delivery-id').value = String(id);
+      document.getElementById('gps-modal-subtitle').textContent = `${item.name} · ${item.zone}`;
+      document.getElementById('gps-input').value =
+        item.lat !== null && item.lon !== null ? `${item.lat}, ${item.lon}` : (item.mapsUrl || '');
+      const modal = document.getElementById('gps-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openEditModal(id) {
+      const item = DELIVERIES.find((d) => d.id === id);
+      if (!item) return;
+      document.getElementById('edit-delivery-id').value = String(id);
+      document.getElementById('edit-name').value = item.name || '';
+      document.getElementById('edit-phone').value = item.phone || '';
+      document.getElementById('edit-zone').value = item.zone || '';
+      document.getElementById('edit-ref').value = item.reference || '';
+      document.getElementById('edit-maps').value =
+        item.mapsUrl && item.mapsUrl !== 'https://www.google.com/maps'
+          ? item.mapsUrl
+          : (item.lat !== null && item.lon !== null ? `${item.lat}, ${item.lon}` : '');
+      const modal = document.getElementById('edit-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function deleteDelivery(id) {
+      const idx = DELIVERIES.findIndex((d) => d.id === id);
+      if (idx === -1) return;
+      const removed = DELIVERIES[idx];
+      DELIVERIES.splice(idx, 1);
+      completedIds.delete(id);
+      arrivedIds.delete(id);
+      saveState();
+      optimizeRouteOrder();
+      updateUI();
+      showToast(`Eliminado: ${removed.name} · Ruta recalculada ✓`);
+    }
+
+    function renderList() {
+      const listEl = document.getElementById('deliveries-list');
+      const emptyEl = document.getElementById('empty-state');
+      const metricsMap = Object.fromEntries(computeMetrics().map((m) => [m.id, m]));
+      const nextPending = getNextPending();
+
+      const filtered = DELIVERIES.filter((item) => {
+        const isDone = completedIds.has(item.id);
+        if (currentFilter === 'pending') return !isDone;
+        if (currentFilter === 'delivered') return isDone;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        document.getElementById('empty-title').textContent =
+          DELIVERIES.length === 0 ? 'Lista limpia para hoy' : 'Sin paradas en este filtro';
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = filtered
+        .map((item) => {
+          const isDone = completedIds.has(item.id);
+          const isArrived = arrivedIds.has(item.id);
+          const isNext = nextPending && nextPending.id === item.id;
+          const orderNum = DELIVERIES.indexOf(item) + 1;
+          const m = metricsMap[item.id] || { legKm: 0, legMin: 0, eta: '--:--' };
+          const waUrl = buildWaUrl(item.phone, item.waMessage);
+          const telHref = `tel:${item.phone.replace(/[^\d+]/g, '')}`;
+
+          return `
+            <article id="stop-card-${item.id}" class="rounded-2xl border ${isDone ? 'card-delivered' : isNext ? 'card-highlight bg-surface-900' : 'border-zinc-800 bg-surface-900'} p-3.5 sm:p-4 shadow-lg">
+              <div class="flex items-start gap-3">
+                <button type="button" onclick="toggleDelivered(${item.id})" class="touch-btn mt-0.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 ${isDone ? 'border-emerald-500 bg-emerald-500 text-zinc-950' : 'border-zinc-600 bg-surface-850 text-zinc-300'} font-extrabold">
+                  ${isDone ? '✓' : orderNum}
+                </button>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase bg-blue-500/20 text-blue-300">Parada #${orderNum}</span>
+                    <span class="rounded-md bg-zinc-800 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">${item.zone}</span>
+                    ${isDone ? '<span class="rounded-md bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold uppercase">Paquete entregado</span>' : (isArrived ? '<span class="rounded-md bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase">Llegué</span>' : '')}
+                    <button type="button" onclick="openGpsModal(${item.id})" class="rounded-md ${item.lat !== null ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'} px-2 py-0.5 text-[10px] font-bold">
+                      ${item.lat !== null ? `${m.legKm} km · ~${m.legMin} min · ETA ${m.eta}` : 'Sin GPS (Toca aquí)'}
+                    </button>
+                  </div>
+                  <h2 class="delivery-name text-base font-extrabold text-white break-words">${item.name}</h2>
+                  <p class="text-xs text-zinc-300 mt-0.5">${item.reference}</p>
+                  <p class="text-xs text-zinc-400 mt-1 tabular-nums">${item.phone}</p>
+                </div>
+                <div class="flex flex-col gap-1.5 shrink-0">
+                  <button type="button" onclick="openEditModal(${item.id})" class="rounded-lg border border-zinc-700 bg-surface-850 hover:bg-zinc-700 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200" aria-label="Editar ${item.name}">
+                    Editar
+                  </button>
+                  <button type="button" onclick="deleteDelivery(${item.id})" class="rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1.5 text-[11px] font-bold text-red-300" aria-label="Eliminar ${item.name}">
+                    Eliminar
+                  </button>
+                </div>
+              </div>
+              <div class="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" onclick="toggleArrived(${item.id})" class="touch-btn flex items-center justify-center rounded-xl border ${isArrived ? 'border-amber-400/60 bg-amber-500/25 text-amber-200' : 'border-zinc-700 bg-surface-850 text-zinc-200 hover:bg-zinc-800'} px-3 py-2.5 text-xs font-extrabold">
+                  ${isArrived ? 'Llegué ✓' : 'Llegué'}
+                </button>
+                <button type="button" onclick="toggleDelivered(${item.id})" class="touch-btn flex items-center justify-center rounded-xl border ${isDone ? 'border-emerald-400/60 bg-emerald-600 text-white' : 'border-emerald-500/40 bg-emerald-600/20 text-emerald-200 hover:bg-emerald-600/30'} px-3 py-2.5 text-xs font-extrabold">
+                  ${isDone ? 'Paquete entregado ✓' : 'Paquete entregado'}
+                </button>
+              </div>
+              <div class="mt-2 grid grid-cols-4 gap-2">
+                <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="touch-btn col-span-2 flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-3 text-sm font-extrabold text-white">WhatsApp</a>
+                <a href="${item.mapsUrl}" target="_blank" rel="noopener noreferrer" class="touch-btn flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 px-2.5 py-3 text-xs font-bold text-white">Maps</a>
+                <a href="${telHref}" class="touch-btn flex items-center justify-center rounded-xl border border-zinc-700 bg-surface-800 px-2 py-3 text-xs font-bold text-zinc-100">Llamar</a>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
+    }
+
+    function updateUI() {
+      const total = DELIVERIES.length;
+      const done = completedIds.size;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      document.getElementById('progress-text').textContent = `${done} / ${total}`;
+      document.getElementById('progress-percent').textContent = `${pct}% entregadas`;
+      document.getElementById('progress-fill').style.width = `${pct}%`;
+      document.getElementById('count-all').textContent = total;
+      document.getElementById('count-pending').textContent = total - done;
+      document.getElementById('count-delivered').textContent = done;
+
+      const metrics = computeMetrics();
+      const totalKm = metrics.reduce((acc, m) => acc + m.legKm, 0).toFixed(1);
+      const totalMin = Math.round(metrics.reduce((acc, m) => acc + m.legMin + STOP_MINUTES, 0));
+      const summaryEl = document.getElementById('route-summary-text');
+      const totalBatches = buildRouteBatches().length;
+      if (summaryEl && total > 0) {
+        const batchInfo = totalBatches > 1 ? ` · ${totalBatches} tramos Maps` : '';
+        summaryEl.textContent = `Estimado: ${totalKm} km · ~${totalMin} min (${total} paradas${batchInfo})`;
+      }
+
+      renderList();
+      updateMapMarkers();
+      updateGoogleMapsRouteLink();
+    }
+
+    document.getElementById('optimize-route-btn').addEventListener('click', () => {
+      if (DELIVERIES.length === 0) return showToast('Agrega entregas primero');
+      optimizeRouteOrder();
+      updateUI();
+      showToast('Ruta optimizada ✓');
+    });
+
+    document.getElementById('toggle-map-btn').addEventListener('click', () => {
+      mapVisible = !mapVisible;
+      document.getElementById('map-collapse-body').classList.toggle('hidden', !mapVisible);
+      document.getElementById('toggle-map-btn').textContent = mapVisible ? 'Ocultar' : 'Mostrar';
+      if (mapVisible && map) setTimeout(() => map.invalidateSize(), 150);
+    });
+
+    document.getElementById('toggle-layer-btn').addEventListener('click', () => {
+      if (!map) return;
+      isSatellite = !isSatellite;
+      applyBaseLayer();
+      document.getElementById('toggle-layer-btn').textContent = isSatellite ? 'Calles' : 'Satélite';
+    });
+
+    document.getElementById('fit-map-btn').addEventListener('click', () => {
+      if (map && routeBounds) map.fitBounds(routeBounds, { padding: [26, 26] });
+    });
+
+    document.getElementById('focus-next-btn').addEventListener('click', () => {
+      const next = getNextPending();
+      if (!next) return document.getElementById('open-add-btn').click();
+      const card = document.getElementById(`stop-card-${next.id}`);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (map && next.lat !== null && next.lon !== null) {
+        if (!mapVisible) {
+          mapVisible = true;
+          document.getElementById('map-collapse-body').classList.remove('hidden');
+          document.getElementById('toggle-map-btn').textContent = 'Ocultar';
+          map.invalidateSize();
+        }
+        const legCoords = [
+          [ORIGIN.lat, ORIGIN.lon],
+          [next.lat, next.lon],
+        ];
+        drawRoadRoute(legCoords, true);
+        if (markersById[next.id]) {
+          markersById[next.id]
+            .bindPopup(`<strong>#${DELIVERIES.indexOf(next) + 1} · ${next.name}</strong><br/>${activeLegSummary || next.zone}`)
+            .openPopup();
+        }
+        showToast(`Ruta trazada hasta ${next.name} ✓`);
+      } else {
+        showToast(`Sin GPS: toca "Sin GPS" en la tarjeta de ${next.name}`);
+      }
+    });
+
+    document.querySelectorAll('.filter-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-tab').forEach((t) => {
+          const active = t.dataset.filter === currentFilter;
+          t.classList.toggle('bg-zinc-100', active);
+          t.classList.toggle('text-zinc-950', active);
+          t.classList.toggle('text-zinc-400', !active);
+        });
+        renderList();
+      });
+    });
+
+    const addModal = document.getElementById('add-modal');
+    document.getElementById('open-add-btn').addEventListener('click', () => {
+      addModal.classList.remove('hidden');
+      addModal.classList.add('flex');
+    });
+    document.getElementById('cancel-add-btn').addEventListener('click', () => {
+      addModal.classList.add('hidden');
+      addModal.classList.remove('flex');
+    });
+
+    document.getElementById('add-delivery-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      try {
+        const nameInput = document.getElementById('new-name');
+        const phoneInput = document.getElementById('new-phone');
+        const zoneInput = document.getElementById('new-zone');
+        const refInput = document.getElementById('new-ref');
+        const mapsInput = document.getElementById('new-maps');
+
+        const name = (nameInput.value || '').trim();
+        const phone = (phoneInput.value || '').trim();
+        if (!name || !phone) {
+          showToast('Completa nombre y teléfono');
+          return;
+        }
+
+        const zone = (zoneInput.value || '').trim() || 'Por confirmar';
+        const reference = (refInput.value || '').trim() || 'Pin compartido';
+        const rawMaps = (mapsInput.value || '').trim();
+        const extractedUrlMatch = rawMaps.match(/https?:\/\/\S+/i);
+        const cleanMapsUrl = extractedUrlMatch ? extractedUrlMatch[0].replace(/[),.;]+$/, '') : '';
+        const { lat, lon } = extractCoordsFromInput(rawMaps);
+        const nextId = DELIVERIES.reduce((max, d) => Math.max(max, Number(d.id) || 0), 0) + 1;
+
+        DELIVERIES.push({
+          id: nextId,
+          name,
+          phone,
+          zone,
+          reference,
+          lat,
+          lon,
+          mapsUrl: cleanMapsUrl || (lat !== null ? `https://www.google.com/maps?q=${lat},${lon}` : 'https://www.google.com/maps'),
+          waMessage: `Hola ${name}, soy de Entregas Mamásan. Ya salí en ruta con tu pedido.`,
+        });
+
+        optimizeRouteOrder();
+        document.getElementById('add-delivery-form').reset();
+        addModal.classList.add('hidden');
+        addModal.classList.remove('flex');
+        updateUI();
+
+        if (lat !== null && lon !== null) {
+          const next = getNextPending();
+          if (map && next && next.lat !== null && next.lon !== null) {
+            if (!mapVisible) {
+              mapVisible = true;
+              document.getElementById('map-collapse-body').classList.remove('hidden');
+              document.getElementById('toggle-map-btn').textContent = 'Ocultar';
+              map.invalidateSize();
+            }
+            drawRoadRoute([[ORIGIN.lat, ORIGIN.lon], [next.lat, next.lon]], true);
+          }
+          showToast(`Parada agregada y ruta trazada: ${name} ✓`);
+        } else if (isShortMapsLink(rawMaps)) {
+          showToast(`Link corto guardado: ábrelo o pega lat,lon para trazar`);
+        } else {
+          showToast(`Agregada sin GPS (toca "Sin GPS" para poner coordenadas)`);
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Error al guardar el cliente');
+      }
+    });
+
+    const editModal = document.getElementById('edit-modal');
+    document.getElementById('cancel-edit-btn').addEventListener('click', () => {
+      editModal.classList.add('hidden');
+      editModal.classList.remove('flex');
+    });
+    document.getElementById('edit-delivery-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = Number(document.getElementById('edit-delivery-id').value);
+      const item = DELIVERIES.find((d) => d.id === id);
+      if (!item) return;
+
+      const name = document.getElementById('edit-name').value.trim();
+      const phone = document.getElementById('edit-phone').value.trim();
+      const zone = document.getElementById('edit-zone').value.trim() || 'Por confirmar';
+      const reference = document.getElementById('edit-ref').value.trim() || 'Pin compartido';
+      const rawMaps = document.getElementById('edit-maps').value.trim();
+      const parsed = extractCoordsFromInput(rawMaps);
+
+      item.name = name;
+      item.phone = phone;
+      item.zone = zone;
+      item.reference = reference;
+      if (parsed.lat !== null && parsed.lon !== null) {
+        item.lat = parsed.lat;
+        item.lon = parsed.lon;
+        item.mapsUrl = rawMaps || `https://www.google.com/maps?q=${parsed.lat},${parsed.lon}`;
+      } else if (rawMaps) {
+        item.mapsUrl = rawMaps;
+      }
+
+      optimizeRouteOrder();
+      editModal.classList.add('hidden');
+      editModal.classList.remove('flex');
+      updateUI();
+      showToast(`Actualizado y recalculado: ${item.name} ✓`);
+    });
+
+    const gpsModal = document.getElementById('gps-modal');
+    document.getElementById('cancel-gps-btn').addEventListener('click', () => {
+      gpsModal.classList.add('hidden');
+      gpsModal.classList.remove('flex');
+    });
+    document.getElementById('gps-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = Number(document.getElementById('gps-delivery-id').value);
+      const raw = document.getElementById('gps-input').value.trim();
+      const { lat, lon } = extractCoordsFromInput(raw);
+      if (lat === null || lon === null) {
+        showToast('No se detectaron coordenadas válidas (ej. 10.48, -66.81)');
+        return;
+      }
+      const item = DELIVERIES.find((d) => d.id === id);
+      if (item) {
+        item.lat = lat;
+        item.lon = lon;
+        item.mapsUrl = /^https?:\/\//i.test(raw) ? raw : `https://www.google.com/maps?q=${lat},${lon}`;
+        optimizeRouteOrder();
+        updateUI();
+        showToast(`GPS actualizado para ${item.name} ✓`);
+      }
+      gpsModal.classList.add('hidden');
+      gpsModal.classList.remove('flex');
+    });
+
+    const resetModal = document.getElementById('reset-modal');
+    document.getElementById('open-reset-btn').addEventListener('click', () => {
+      resetModal.classList.remove('hidden');
+      resetModal.classList.add('flex');
+    });
+    document.getElementById('cancel-reset-btn').addEventListener('click', () => {
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+    });
+    document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+      completedIds.clear();
+      arrivedIds.clear();
+      saveState();
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+      updateUI();
+      showToast('Estados reiniciados ✓');
+    });
+
+    const newBatchModal = document.getElementById('new-batch-modal');
+    document.getElementById('open-new-batch-btn').addEventListener('click', () => {
+      newBatchModal.classList.remove('hidden');
+      newBatchModal.classList.add('flex');
+    });
+    document.getElementById('cancel-new-batch-btn').addEventListener('click', () => {
+      newBatchModal.classList.add('hidden');
+      newBatchModal.classList.remove('flex');
+    });
+    document.getElementById('confirm-new-batch-btn').addEventListener('click', () => {
+      DELIVERIES.length = 0;
+      completedIds.clear();
+      arrivedIds.clear();
+      saveDeliveries();
+      saveState();
+      redrawRouteOnMap();
+      newBatchModal.classList.add('hidden');
+      newBatchModal.classList.remove('flex');
+      updateUI();
+      showToast('Nuevo lote listo (0 / 0) ✓');
+    });
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('download-html-btn').addEventListener('click', () => {
+      downloadFile('index.html', '<!DOCTYPE html>\n' + document.documentElement.outerHTML, 'text/html;charset=utf-8');
+      showToast('index.html descargado ✓');
+    });
+
+    document.getElementById('export-routes-txt-btn').addEventListener('click', () => {
+      const batches = buildRouteBatches();
+      const metrics = computeMetrics();
+      const lines = [
+        'RESPALDO DE RUTAS GOOGLE MAPS — ENTREGAS MAMÁSÁN',
+        `Ruta rápida pendientes: ${document.getElementById('open-gmaps-route-btn').href}`,
+        '',
+        ...batches.map((b) => `Tramo ${b.tramo} (${b.count} paradas): ${b.url}`),
+        '',
+        '--- TIEMPOS ESTIMADOS ---',
+        ...metrics.map((m, i) => `#${i + 1} ${DELIVERIES[i].name} | ${m.legKm} km | ~${m.legMin} min | ETA ${m.eta} | ${DELIVERIES[i].mapsUrl}`),
+      ];
+      downloadFile('rutas_google_respaldo.txt', lines.join('\n'), 'text/plain;charset=utf-8');
+      showToast('Respaldo de rutas descargado ✓');
+    });
+
+    document.getElementById('export-btn').addEventListener('click', () => {
+      const payload = {
+        app: 'Entregas Mamásan',
+        fecha: new Date().toISOString().slice(0, 10),
+        entregas: DELIVERIES.map((d) => ({
+          ...d,
+          llego: arrivedIds.has(d.id),
+          entregado: completedIds.has(d.id),
+        })),
+      };
+      downloadFile(`ruta_mamasan_${payload.fecha}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      showToast('JSON descargado ✓');
+    });
+
+    loadCustomDeliveries();
+    loadState();
+    initMap();
+    updateUI();
+  </script>
+</body>
+</html>
